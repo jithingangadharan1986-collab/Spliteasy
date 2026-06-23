@@ -188,32 +188,51 @@ export default function App() {
   async function addMember() {
     const name = newMember.trim();
     if (!name || memberNames.includes(name)) return;
-    await supabase.from("members").insert({ name, upi_id: newUpi.trim() || null });
+    const upi_id = newUpi.trim() || null;
+    // Optimistic update — show immediately
+    const tempId = "temp-" + Date.now();
+    setMembers(prev => [...prev, { id: tempId, name, upi_id, created_at: new Date().toISOString() }]);
     setNewMember(""); setNewUpi("");
+    // Then persist to Supabase and replace temp with real record
+    const { data } = await supabase.from("members").insert({ name, upi_id }).select().single();
+    if (data) setMembers(prev => prev.map(m => m.id === tempId ? data : m));
   }
 
   async function removeMember(id) {
+    // Optimistic update
+    setMembers(prev => prev.filter(m => m.id !== id));
     await supabase.from("members").delete().eq("id", id);
   }
 
   async function saveUpi(id) {
-    await supabase.from("members").update({ upi_id: editUpiVal.trim() || null }).eq("id", id);
+    const upi_id = editUpiVal.trim() || null;
+    // Optimistic update
+    setMembers(prev => prev.map(m => m.id === id ? { ...m, upi_id } : m));
     setEditingUpi(null); setEditUpiVal("");
+    await supabase.from("members").update({ upi_id }).eq("id", id);
   }
 
   async function addExpense() {
     if (!expDesc.trim() || !expAmount || !expPayer || expSplitAmong.length === 0) return;
-    await supabase.from("expenses").insert({
+    const newExp = {
       description: expDesc.trim(),
       amount: parseFloat(expAmount),
       payer: expPayer,
       split_among: expSplitAmong,
-    });
+    };
+    // Optimistic update
+    const tempId = "temp-" + Date.now();
+    setExpenses(prev => [{ id: tempId, ...newExp, created_at: new Date().toISOString() }, ...prev]);
     setExpDesc(""); setExpAmount(""); setExpPayer(""); setExpSplitAmong([]);
     setScreen("home");
+    // Persist and replace temp
+    const { data } = await supabase.from("expenses").insert(newExp).select().single();
+    if (data) setExpenses(prev => prev.map(e => e.id === tempId ? data : e));
   }
 
   async function deleteExpense(id) {
+    // Optimistic update
+    setExpenses(prev => prev.filter(e => e.id !== id));
     await supabase.from("expenses").delete().eq("id", id);
   }
 
